@@ -14,8 +14,8 @@ env:
   APP: northernacs-dev
   ROOT: /var/www/northernacs-dev
   VPS_HOST: ${{ secrets.VPS_HOST }}
+  SITE_NAME: dev.northernacs.com
   CERTBOT_WEBROOT: /var/www/certbot
-  CERT_PATH: /etc/letsencrypt/live/dev.northernacs.com/fullchain.pem
 
 jobs:
   deploy:
@@ -83,7 +83,7 @@ jobs:
       - name: Install nginx site and TLS
         env:
           CERTBOT_EMAIL: ${{ secrets.CERTBOT_EMAIL }}
-        run: bash deploy/scripts/install-dev-nginx.sh
+        run: bash deploy/scripts/install-nginx.sh
 
       - name: Smoke test
         run: |

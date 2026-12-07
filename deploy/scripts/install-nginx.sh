@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SITE_NAME="dev.northernacs.com"
-SITE_AVAILABLE="/etc/nginx/sites-available/${SITE_NAME}"
-SITE_ENABLED="/etc/nginx/sites-enabled/${SITE_NAME}"
-REMOTE_TMP="/tmp/${SITE_NAME}.conf.new"
-HTTP_CONF="deploy/nginx/${SITE_NAME}.http.conf"
-FULL_CONF="deploy/nginx/${SITE_NAME}.conf"
-
-SSH_OPTS=(-o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
-
 require_env() {
   local name
   for name in "$@"; do
@@ -19,6 +10,18 @@ require_env() {
     fi
   done
 }
+
+require_env SITE_NAME VPS_HOST CERTBOT_WEBROOT CERTBOT_EMAIL
+
+CERT_DOMAINS="${CERT_DOMAINS:-${SITE_NAME}}"
+CERT_PATH="/etc/letsencrypt/live/${SITE_NAME}/fullchain.pem"
+SITE_AVAILABLE="/etc/nginx/sites-available/${SITE_NAME}"
+SITE_ENABLED="/etc/nginx/sites-enabled/${SITE_NAME}"
+REMOTE_TMP="/tmp/${SITE_NAME}.conf.new"
+HTTP_CONF="deploy/nginx/${SITE_NAME}.http.conf"
+FULL_CONF="deploy/nginx/${SITE_NAME}.conf"
+
+SSH_OPTS=(-o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
 
 ssh_vps() {
   ssh "${SSH_OPTS[@]}" "${VPS_HOST}" "$@"
@@ -76,14 +79,14 @@ install_http_bootstrap() {
 }
 
 run_certbot() {
-  require_env CERTBOT_EMAIL
   # shellcheck disable=SC2029
   ssh_vps \
     "certbot certonly --webroot -w '${CERTBOT_WEBROOT}' \
-      -d '${SITE_NAME}' \
+      --cert-name '${SITE_NAME}' -d '${CERT_DOMAINS}' \
       --non-interactive --agree-tos \
       --email '${CERTBOT_EMAIL}' \
-      --keep-until-expiring"
+      --keep-until-expiring --expand \
+      --deploy-hook 'systemctl reload nginx'"
 }
 
 install_full_ssl() {
@@ -101,15 +104,13 @@ main() {
   repo_root="$(cd "${script_dir}/../.." && pwd)"
   cd "${repo_root}"
 
-  require_env VPS_HOST CERTBOT_WEBROOT CERT_PATH
-
+  # The HTTPS config cannot load without a certificate, so the first run serves
+  # the HTTP-only config until certbot has issued one.
   if ! cert_exists; then
-    echo "No TLS cert yet — bootstrap HTTP, then certbot"
     install_http_bootstrap
-    run_certbot
-  else
-    echo "TLS cert already present — skip bootstrap and certbot"
   fi
+  # Does nothing while the certificate is valid and covers every name.
+  run_certbot
 
   install_full_ssl
   echo "nginx site for ${SITE_NAME} installed"
