@@ -1,8 +1,6 @@
 name: Deploy
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -16,6 +14,9 @@ env:
   APP: northernacs
   ROOT: /var/www/northernacs
   VPS_HOST: ${{ secrets.VPS_HOST }}
+  SITE_NAME: northernacs.com
+  CERT_DOMAINS: northernacs.com,www.northernacs.com
+  CERTBOT_WEBROOT: /var/www/certbot
 
 jobs:
   deploy:
@@ -46,6 +47,12 @@ jobs:
           printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
+      - name: Ensure base directories on VPS
+        run: |
+          ssh -o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
+            ${{ env.VPS_HOST }} \
+            "mkdir -p '${{ env.ROOT }}/releases' '${{ env.CERTBOT_WEBROOT }}'"
+
       - name: Create release directory on VPS
         run: |
           RELEASE="${{ env.ROOT }}/releases/$(date +%F-%H%M%S)-${{ github.sha }}"
@@ -74,10 +81,10 @@ jobs:
             ${{ env.VPS_HOST }} \
             "ls -1dt '${{ env.ROOT }}/releases'/* 2>/dev/null | tail -n +6 | xargs -r rm -rf"
 
-      - name: Reload nginx
-        run: |
-          ssh -o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
-            ${{ env.VPS_HOST }} "nginx -t && systemctl reload nginx"
+      - name: Install nginx site and TLS
+        env:
+          CERTBOT_EMAIL: ${{ secrets.CERTBOT_EMAIL }}
+        run: bash deploy/scripts/install-nginx.sh
 
       - name: Smoke test
         run: |
