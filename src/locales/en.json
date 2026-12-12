@@ -179,7 +179,7 @@
     "aboutTitle": "Built for Saudi digital transformation",
     "aboutText": "Northern Analytics combines North American delivery standards with deep regional commitment in the Kingdom of Saudi Arabia.",
     "locatorTitle": "S-Locator Platform",
-    "locatorText": "A location intelligence platform for market planning, site selection, territory design, and data-driven expansion.",
+    "locatorText": "A location intelligence platform for market planning, site selection, and data-driven expansion.",
     "storiesTitle": "Success Stories",
     "visionTitle": "Our Vision",
     "visionText": "To be the trusted bridge between advanced data capabilities and practical transformation across the region.",
@@ -510,14 +510,14 @@
   "productChooser": {
     "routePlanner": {
       "title": "Route Planner",
-      "description": "Discover the future of field sales route planning with the AI-supported portatour® Route Planner. More customer visits thanks to optimized routes and time savings thanks to an efficient schedule.",
+      "description": "Discover the future of field sales route planning with the AI-supported s-route® Route Planner. More customer visits thanks to optimized routes and time savings thanks to an efficient schedule.",
       "cta": "Free trial",
       "more": "More details about the sales route planner",
       "imageAlt": "Route planner on a phone and a tablet"
     },
     "territory": {
       "title": "Territory Optimization",
-      "description": "Optimize your sales territory based on AI and distribute your customers efficiently to your field reps. With portatour® you get up to 7 possible scenarios at the touch of a button.",
+      "description": "Optimize your sales territory based on AI and distribute your customers efficiently to your field reps. With s-route® you get up to 7 possible scenarios at the touch of a button.",
       "cta": "Arrange demo",
       "more": "More details on territory optimization",
       "imageAlt": "Territory optimization on a laptop"
