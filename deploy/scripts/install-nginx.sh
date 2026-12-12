@@ -21,6 +21,9 @@ FULL_CONF="deploy/nginx/${SITE_NAME}.conf"
 DEFAULT_REJECT_NAME="00-default-reject"
 REJECT_CONF="deploy/nginx/${DEFAULT_REJECT_NAME}.conf"
 
+RETIRE_RUN_ID="$(date +%s)"
+SITE_INSTALLED="false"
+
 SSH_OPTS=(-o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
 
 ssh_vps() {
@@ -42,28 +45,66 @@ backup_nginx_config() {
 
 # An older northernacs config in some other file declares the same server_name. nginx only
 # warns about that and keeps whichever file it loads first, so the new HTTPS block could be
-# silently ignored. Files that declare only northernacs names are moved aside; a file that
-# also names an S-Locator host is never touched and stops the deploy instead.
+# silently ignored. Only active server_name directives count (comments are stripped) and only
+# the exact names northernacs.com / www.northernacs.com, so api.northernacs.com or any other
+# host is never matched. A file that serves only those names is moved aside and listed in a
+# manifest so it can be restored; a file that also serves any other host is never touched
+# and stops the deploy instead.
 retire_conflicting_northernacs_files() {
-  ssh_vps bash -s <<REMOTE
+  ssh_vps bash -s -- "${SITE_NAME}" "${RETIRE_RUN_ID}" <<'REMOTE'
 set -euo pipefail
-own_a="/etc/nginx/sites-available/${SITE_NAME}"
-own_b="/etc/nginx/sites-enabled/${SITE_NAME}"
-retired_dir="/etc/nginx/retired-by-northernacs-deploy"
-nginx -T 2>/dev/null | awk '/^# configuration file /{file=\$4; sub(/:\$/,"",file)} /server_name/ && /northernacs\.com/ {print file}' | sort -u | while read -r conflicting; do
-  if [[ "\$conflicting" == "\$own_a" || "\$conflicting" == "\$own_b" ]]; then continue; fi
-  case "\$conflicting" in
+site_name="$1"
+run_id="$2"
+own_a="/etc/nginx/sites-available/${site_name}"
+own_b="/etc/nginx/sites-enabled/${site_name}"
+retired_dir="/etc/nginx/retired-by-northernacs-deploy/${run_id}"
+nginx -T 2>/dev/null | awk '
+/^# configuration file /{ file=$4; sub(/:$/,"",file); next }
+{
+  line=$0
+  sub(/#.*/,"",line)
+  if (line !~ /^[ \t]*server_name[ \t]/) next
+  sub(/^[ \t]*server_name[ \t]+/,"",line)
+  sub(/;.*/,"",line)
+  count=split(line,names,/[ \t]+/)
+  for (i=1;i<=count;i++) {
+    if (names[i]=="") continue
+    if (names[i]=="northernacs.com" || names[i]=="www.northernacs.com") ours[file]=1
+    else other[file]=1
+  }
+}
+END { for (f in ours) print f, ((f in other) ? "mixed" : "own") }' | sort -u | while read -r conflicting kind; do
+  if [[ "$conflicting" == "$own_a" || "$conflicting" == "$own_b" ]]; then continue; fi
+  case "$conflicting" in
     /etc/nginx/conf.d/*|/etc/nginx/sites-enabled/*|/etc/nginx/sites-available/*) ;;
-    *) echo "\$conflicting declares northernacs.com but is not a site file; refusing to move it." >&2; exit 1 ;;
+    *) echo "$conflicting declares northernacs.com but is not a site file; refusing to move it." >&2; exit 1 ;;
   esac
-  if grep -q "s-locator" "\$conflicting"; then
-    echo "\$conflicting names both northernacs.com and an S-Locator host; refusing to touch it. Split it by hand." >&2
+  if [[ "$kind" == "mixed" ]]; then
+    echo "$conflicting names northernacs.com and other hosts; refusing to touch it. Split it by hand." >&2
     exit 1
   fi
-  mkdir -p "\$retired_dir"
-  echo "Moving old northernacs config \$conflicting to \$retired_dir"
-  mv "\$conflicting" "\$retired_dir/\$(basename "\$conflicting").\$(date +%s)"
+  mkdir -p "$retired_dir"
+  echo "Moving old northernacs config $conflicting to $retired_dir"
+  printf '%s\t%s\n' "$conflicting" "$(basename "$conflicting")" >> "$retired_dir/MANIFEST"
+  mv "$conflicting" "$retired_dir/$(basename "$conflicting")"
 done
+REMOTE
+}
+
+# Puts back every file this run retired, then reloads nginx. Used when the deploy fails
+# before the new northernacs site is installed, so the old vhost is never left stranded
+# outside nginx's includes.
+restore_retired_northernacs_files() {
+  ssh_vps bash -s -- "${RETIRE_RUN_ID}" <<'REMOTE'
+set -euo pipefail
+retired_dir="/etc/nginx/retired-by-northernacs-deploy/$1"
+if [[ ! -f "$retired_dir/MANIFEST" ]]; then exit 0; fi
+while IFS=$'\t' read -r original retired_name; do
+  mv "$retired_dir/$retired_name" "$original"
+done < "$retired_dir/MANIFEST"
+rm -f "$retired_dir/MANIFEST"
+nginx -t
+systemctl reload nginx
 REMOTE
 }
 
@@ -141,12 +182,13 @@ install_full_ssl() {
 # certificate it loaded, which is how northernacs.com once showed another site's
 # certificate. This refuses the handshake instead. It is a safety net, so if another
 # config already declares a default server (nginx -t rejects the duplicate), the
-# file is removed again and the deploy continues.
+# file is left out and the deploy continues.
 install_default_reject() {
   rsync_to_vps "${REJECT_CONF}" "${REMOTE_TMP}"
+  # install_site_from_tmp already restores the previous file, or removes a newly created
+  # one, when nginx -t rejects it, so nothing more is cleaned up here.
   if ! install_site_from_tmp "${DEFAULT_REJECT_NAME}"; then
     echo "Another config already declares a default HTTPS server; not installing ${DEFAULT_REJECT_NAME}." >&2
-    ssh_vps "rm -f '/etc/nginx/sites-enabled/${DEFAULT_REJECT_NAME}' '/etc/nginx/sites-available/${DEFAULT_REJECT_NAME}'"
   fi
 }
 
@@ -159,6 +201,8 @@ main() {
   # The HTTPS config cannot load without a certificate, so the first run serves
   # the HTTP-only config until certbot has issued one.
   backup_nginx_config
+  # If anything fails before the new site is installed, put the retired vhosts back.
+  trap 'status=$?; trap - EXIT; if [[ "${status}" -ne 0 && "${SITE_INSTALLED}" == "false" ]]; then restore_retired_northernacs_files; fi; exit "${status}"' EXIT
   retire_conflicting_northernacs_files
 
   if ! cert_exists; then
@@ -168,6 +212,7 @@ main() {
   run_certbot
 
   install_full_ssl
+  SITE_INSTALLED="true"
   install_default_reject
   echo "nginx site for ${SITE_NAME} installed"
 }

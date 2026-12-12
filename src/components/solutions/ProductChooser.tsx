@@ -71,7 +71,7 @@ export const ProductChooser = () => {
                 {product.cta}
               </Link>
               <Link
-                to=""
+                to={product.moreTo}
                 className="text-sm font-light text-[#0F732E] hover:underline dark:text-white"
               >
                 {product.more}
