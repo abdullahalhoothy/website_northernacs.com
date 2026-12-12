@@ -25,7 +25,7 @@ export const ProductChooser = () => {
       cta: copy.routePlanner.cta,
       ctaTo: '/signup',
       more: copy.routePlanner.more,
-      moreTo: '/solutions/s-route',
+      moreTo: 'https://www.s-locator.com/en/s-route',
       imageAlt: copy.routePlanner.imageAlt,
       Icon: FaMapLocationDot,
       iconClass: 'text-[#7E5CAC]',

@@ -71,7 +71,7 @@ const SiteLayout = () => {
       label: t.nav.solution,
       children: [
         { label: t.nav.consultingDatabricks, to: '/solutions/consulting-databricks' },
-        { label: t.nav.sRoute, to: '/solutions/s-route' },
+        { label: t.nav.sRoute, to: 'https://www.s-locator.com/en/s-route' },
         { label: t.nav.sLocator, to: 'https://s-locator.com' },
       ],
     },
@@ -324,7 +324,7 @@ const SiteLayout = () => {
                 </li>
                 <li>
                   <Link
-                    to="/solutions/s-route"
+                    to="https://www.s-locator.com/en/s-route"
                     className="transition-colors  hover:underline dark:text-white font-medium hover:text-[#0F732E] dark:hover:text-[#0F732E]"
                   >
                     {t.footer.sRoute}
